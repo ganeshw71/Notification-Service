@@ -1,0 +1,60 @@
+version: "3.8"
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: notifications
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  # Optional: local SMTP test server (MailHog UI at http://localhost:8025)
+  mailhog:
+    image: mailhog/mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/notifications
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      SMTP_FROM: no-reply@example.com
+      MAX_ATTEMPTS: 5
+    ports:
+      - "8000:8000"
+    depends_on: [db, redis, mailhog]
+
+  worker:
+    build: .
+    command: celery -A app.tasks.celery_app worker -l INFO
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/notifications
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      SMTP_FROM: no-reply@example.com
+      MAX_ATTEMPTS: 5
+      SLACK_WEBHOOK_URL: ""
+    depends_on: [db, redis, mailhog]
+
+  beat:
+    build: .
+    command: celery -A app.tasks.celery_app beat -l INFO
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/notifications
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      MAX_ATTEMPTS: 5
+    depends_on: [db, redis]
